@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+
+# Test coverage
+coverage/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Sensitive files
+*.key
+*.pem
+keystores/
+
+# Execution journal
+.execution-journal/
+
+# Logs
+*.log
+
+# TypeScript cache
+*.tsbuildinfo
