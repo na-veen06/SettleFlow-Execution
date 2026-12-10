@@ -1,0 +1,366 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ======================================================
+// ENUMS
+// ======================================================
+
+enum ImportStatus {
+  UPLOADED
+  PROCESSING
+  READY_FOR_REVIEW
+  COMPLETED
+  FAILED
+}
+
+enum DraftStatus {
+  PENDING_VALIDATION
+  READY
+  NEEDS_REVIEW
+  INVALID
+  APPROVAL_PENDING
+  APPROVED
+  REJECTED
+  EXECUTING
+  EXECUTED
+  FAILED
+}
+
+enum ValidationSeverity {
+  INFO
+  WARNING
+  ERROR
+}
+
+enum InvoiceStatus {
+  PENDING
+  PAID
+  CANCELLED
+}
+
+enum ExecutionStatus {
+  QUEUED
+  PREPARING
+  SUBMITTED
+  PENDING
+  SUCCESS
+  REVERTED
+  FAILED
+}
+
+// ======================================================
+// MERCHANT
+// ======================================================
+
+model Merchant {
+  id                  String  @id @default(cuid())
+  ownerAddress        String
+  smartAccountAddress String
+  chainId             Int     @default(44005)
+  businessName        String?
+  email               String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  customers     Customer[]
+  importBatches ImportBatch[]
+  invoices      Invoice[]
+
+  authChallenges AuthChallenge[]
+  authSessions   AuthSession[]
+
+  @@unique([chainId, ownerAddress])
+  @@unique([chainId, smartAccountAddress])
+}
+
+// ======================================================
+// CUSTOMER
+// ======================================================
+
+model Customer {
+  id         String @id @default(cuid())
+  merchantId String
+
+  name    String
+  email   String?
+  wallet  String?
+  company String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  merchant Merchant @relation(fields: [merchantId], references: [id])
+
+  drafts   InvoiceDraft[]
+  invoices Invoice[]
+
+  @@unique([merchantId, email])
+  @@index([merchantId])
+}
+
+// ======================================================
+// IMPORT BATCH
+// ======================================================
+
+model ImportBatch {
+  id         String @id @default(cuid())
+  merchantId String
+
+  fileName String
+  fileType String
+  fileHash String?
+
+  status ImportStatus @default(UPLOADED)
+
+  totalRows   Int @default(0)
+  validRows   Int @default(0)
+  warningRows Int @default(0)
+  invalidRows Int @default(0)
+
+  columnMapping   Json?
+  aiSummary       String?
+  processingError String?
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  processedAt DateTime?
+
+  merchant Merchant @relation(fields: [merchantId], references: [id])
+
+  drafts InvoiceDraft[]
+
+  @@index([merchantId, createdAt])
+  @@index([status])
+}
+
+// ======================================================
+// INVOICE DRAFT
+// ======================================================
+
+model InvoiceDraft {
+  id String @id @default(cuid())
+
+  batchId    String
+  customerId String?
+
+  rowNumber         Int
+  externalReference String?
+
+  customerName  String?
+  customerEmail String?
+  description   String?
+
+  amount  Decimal?  @db.Decimal(78, 0)
+  dueDate DateTime?
+
+  rawData        Json
+  normalizedData Json?
+
+  status DraftStatus @default(PENDING_VALIDATION)
+
+  aiConfidence Float?
+  aiNotes      String?
+
+  approvalId     String?   @unique
+  approvalTxHash String?
+  sessionVersion BigInt?
+  approvedAt     DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  batch ImportBatch @relation(fields: [batchId], references: [id])
+
+  customer Customer? @relation(fields: [customerId], references: [id])
+
+  validationIssues ValidationIssue[]
+  executions       Execution[]
+  invoice          Invoice?
+
+  @@unique([batchId, rowNumber])
+  @@index([batchId, status])
+  @@index([customerId])
+}
+
+// ======================================================
+// VALIDATION ISSUE
+// ======================================================
+
+model ValidationIssue {
+  id      String @id @default(cuid())
+  draftId String
+
+  field    String?
+  code     String
+  message  String
+  severity ValidationSeverity
+
+  resolved   Boolean   @default(false)
+  resolvedAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  draft InvoiceDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+
+  @@index([draftId, severity])
+}
+
+// ======================================================
+// ON-CHAIN INVOICE
+// ======================================================
+
+model Invoice {
+  id String @id @default(cuid())
+
+  merchantId String
+  customerId String?
+  draftId    String? @unique
+
+  chainId         Int     @default(44005)
+  contractAddress String
+  onChainId       Decimal @db.Decimal(78, 0)
+
+  amount        Decimal @db.Decimal(78, 0)
+  tokenAddress  String
+  tokenDecimals Int     @default(6)
+
+  description       String?
+  externalReference String?
+
+  dueDate DateTime?
+  status  InvoiceStatus @default(PENDING)
+
+  payerAddress String?
+
+  creationTxHash String
+  creationBlock  BigInt
+
+  paymentTxHash String?
+  paymentBlock  BigInt?
+
+  cancellationTxHash String?
+
+  onChainCreatedAt DateTime
+  paidAt           DateTime?
+  lastSyncedAt     DateTime  @default(now())
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  merchant Merchant @relation(fields: [merchantId], references: [id])
+
+  customer Customer? @relation(fields: [customerId], references: [id])
+
+  draft InvoiceDraft? @relation(fields: [draftId], references: [id])
+
+  @@unique([chainId, contractAddress, onChainId])
+  @@index([merchantId, status])
+  @@index([customerId])
+  @@index([creationTxHash])
+}
+
+// ======================================================
+// EXECUTION
+// ======================================================
+
+model Execution {
+  id      String @id @default(cuid())
+  draftId String
+
+  approvalId     String
+  sessionVersion BigInt
+
+  chainId      Int    @default(44005)
+  smartAccount String
+  agentAddress String
+
+  userOpHash      String? @unique
+  transactionHash String?
+
+  nonce       Decimal? @db.Decimal(78, 0)
+  fromBlock   BigInt?
+  blockNumber BigInt?
+
+  status ExecutionStatus @default(QUEUED)
+
+  actualGasCost Decimal? @db.Decimal(78, 0)
+  actualGasUsed Decimal? @db.Decimal(78, 0)
+
+  errorCode    String?
+  errorMessage String?
+
+  attempt Int @default(1)
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  submittedAt DateTime?
+  completedAt DateTime?
+
+  draft InvoiceDraft @relation(fields: [draftId], references: [id])
+
+  @@unique([draftId, attempt])
+  @@index([approvalId])
+  @@index([status])
+  @@index([draftId])
+}
+
+// ======================================================
+// BLOCKCHAIN INDEXING CURSOR
+// ======================================================
+
+model SyncCursor {
+  id String @id @default(cuid())
+
+  chainId         Int
+  contractAddress String
+  eventName       String
+
+  lastScannedBlock BigInt
+
+  updatedAt DateTime @updatedAt
+
+  @@unique([chainId, contractAddress, eventName])
+}
+
+// ====================================================
+// AUTHENTICATIOIN
+// ====================================================
+
+model AuthChallenge {
+  id         String    @id @default(cuid())
+  merchantId String
+  nonce      String    @unique
+  address    String
+  chainId    Int
+  message    String
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+
+  @@index([merchantId])
+  @@index([expiresAt])
+}
+
+model AuthSession {
+  id         String    @id @default(cuid())
+  merchantId String
+  address    String
+  chainId    Int
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+
+  @@index([merchantId])
+  @@index([expiresAt])
+}

@@ -29,6 +29,8 @@ export const invoicePaymentAbi = parseAbi([
 
   "function createInvoice(uint256 amount, uint256 dueDate) returns (uint256 invoiceId)",
 
+  "function getMerchantPolicy(address merchant) view returns ((uint256 maxInvoiceAmount, uint256 dailyInvoiceValueLimit, uint256 dailyInvoiceCountLimit, uint256 currentDay, uint256 dailyInvoiceValue, uint256 dailyInvoiceCount, bool configured) policy)",
+
   "event InvoiceCreated(uint256 indexed invoiceId, address indexed merchant, uint256 amount, uint256 dueDate)",
 ]);
 

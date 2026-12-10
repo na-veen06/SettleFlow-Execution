@@ -1,6 +1,11 @@
 import { spawn } from "node:child_process";
 
 import {
+  hasUnlockedSigner,
+  signWithUnlockedAgent,
+} from "./memorySigner.js";
+
+import {
   hashMessage,
   isAddressEqual,
   isHex,
@@ -95,8 +100,9 @@ export async function signUserOperation(
     raw: userOpHash,
   });
 
-  const signature =
-    await signDigestWithKeystore(digest);
+  const signature = hasUnlockedSigner()
+    ? await signWithUnlockedAgent(digest)
+    : await signDigestWithKeystore(digest);
 
   const recoveredAddress =
     await recoverMessageAddress({

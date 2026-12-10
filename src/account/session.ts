@@ -29,8 +29,9 @@ export interface InvoiceApproval {
 
 export async function getSessionState(
   agent: Address = addresses.agent,
+  atBlock?: bigint,
 ): Promise<SessionState> {
-  const blockNumber = await publicClient.getBlockNumber();
+  const blockNumber = atBlock ?? (await publicClient.getBlockNumber());
 
   const [session, version] = await Promise.all([
     publicClient.readContract({
@@ -78,22 +79,22 @@ export async function getSessionState(
 
 export async function getInvoiceApproval(
   approvalId: Hex,
+  blockNumber?: bigint,
 ): Promise<InvoiceApproval> {
   const approval = await publicClient.readContract({
     address: addresses.smartAccount,
+
     abi: smartAccountAbi,
+
     functionName: "invoiceApprovals",
+
     args: [approvalId],
+
+    blockNumber,
   });
 
-  const [
-    sessionKey,
-    sessionVersion,
-    amount,
-    dueDate,
-    approved,
-    consumed,
-  ] = approval;
+  const [sessionKey, sessionVersion, amount, dueDate, approved, consumed] =
+    approval;
 
   return {
     approvalId,

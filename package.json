@@ -7,7 +7,9 @@
     "test": "vitest run",
     "dev": "tsx src/index.ts",
     "build": "tsc",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "worker": "flock -n .worker.lock tsx src/worker/run.ts",
+    "test:database": "tsx src/test-database.ts"
   },
   "keywords": [],
   "author": "",
@@ -22,12 +24,15 @@
   "packageManager": "pnpm@12.26.0",
   "type": "module",
   "dependencies": {
+    "@prisma/client": "6.19.3",
     "dotenv": "^18.0.10",
+    "ethers": "^6.17.0",
     "viem": "^2.58.10",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "prisma": "6.19.3",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"

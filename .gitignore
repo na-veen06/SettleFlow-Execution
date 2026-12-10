@@ -25,3 +25,5 @@ keystores/
 
 # TypeScript cache
 *.tsbuildinfo
+
+.worker.lock

@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   getRecord: vi.fn(),
   getUnresolved: vi.fn(),
   getBlockNumber: vi.fn(),
+  finalValidation: vi.fn(),
 }));
 
 vi.mock("../src/clients/publicClient.js", () => ({
@@ -46,6 +47,10 @@ vi.mock("../src/services/journal.js", () => ({
   saveExecutionRecord: mocks.save,
   getExecutionRecord: mocks.getRecord,
   getUnresolvedExecutionRecords: mocks.getUnresolved,
+}));
+
+vi.mock("../src/services/finalValidation.js", () => ({
+  validateBeforeSigning: mocks.finalValidation,
 }));
 
 import { executeApprovedInvoice } from "../src/services/invoiceExecution.js";
@@ -91,6 +96,8 @@ const INVOICE = {
   userOpHash: USER_OP_HASH,
   transactionHash: TX_HASH,
 };
+
+mocks.finalValidation.mockResolvedValue(undefined);
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -295,5 +302,65 @@ describe("Unified invoice execution", () => {
 
     expect(result.status).toBe("pending");
     expect(mocks.submit).toHaveBeenCalledTimes(1);
+  });
+
+  it("performs final validation before signing", async () => {
+    await executeApprovedInvoice(APPROVAL_ID);
+
+    expect(mocks.finalValidation).toHaveBeenCalledWith(APPROVAL_ID, OPERATION);
+
+    expect(mocks.finalValidation.mock.invocationCallOrder[0]!).toBeLessThan(
+      mocks.sign.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it("blocks signing when final validation fails", async () => {
+    mocks.finalValidation.mockRejectedValue(
+      new Error("Merchant daily limit exceeded"),
+    );
+
+    await expect(executeApprovedInvoice(APPROVAL_ID)).rejects.toThrow(
+      "Merchant daily limit exceeded",
+    );
+
+    expect(mocks.sign).not.toHaveBeenCalled();
+
+    expect(mocks.submit).not.toHaveBeenCalled();
+
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it("does not revalidate an existing submitted operation", async () => {
+    mocks.getRecord.mockResolvedValue({
+      ...REFERENCE,
+
+      status: "submitted",
+
+      updatedAt: new Date().toISOString(),
+    });
+
+    const result = await executeApprovedInvoice(APPROVAL_ID);
+
+    expect(result.status).toBe("success");
+
+    expect(mocks.finalValidation).not.toHaveBeenCalled();
+
+    expect(mocks.sign).not.toHaveBeenCalled();
+
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+
+  it("does not submit when final validation detects a changed nonce", async () => {
+    mocks.finalValidation.mockRejectedValue(
+      new Error("Smart Account nonce changed before signing"),
+    );
+
+    await expect(executeApprovedInvoice(APPROVAL_ID)).rejects.toThrow(
+      "Smart Account nonce changed before signing",
+    );
+
+    expect(mocks.sign).not.toHaveBeenCalled();
+
+    expect(mocks.submit).not.toHaveBeenCalled();
   });
 });
